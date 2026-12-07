@@ -39,8 +39,9 @@ namespace SmartHdrManager
 
     public static class Updater
     {
-        public const string ReleasesPage = "https://github.com/VantaCode420/SmartHdrManager/releases";
-        private const string LatestApi = "https://api.github.com/repos/VantaCode420/SmartHdrManager/releases/latest";
+        private const string Repo = "uokaradeniz/SmartHdrManager";
+        public const string ReleasesPage = "https://github.com/" + Repo + "/releases";
+        private const string LatestApi = "https://api.github.com/repos/" + Repo + "/releases/latest";
         private const string ExeName = "SmartHdrManager.exe";
 
         public static Version CurrentVersion { get; } = ThreeParts(typeof(Updater).Assembly.GetName().Version);

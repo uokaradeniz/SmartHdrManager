@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 3.1.0 – 2026-12
 
 ### New
+- **Updates from this fork.** *Check for updates* and the optional weekly check now look at `uokaradeniz/SmartHdrManager` releases instead of the upstream project. The first 3.1.0 build must be installed by hand; later 3.1.x releases can update in place. Downloads are still checked against the release's SHA256 before anything is installed.
 - **Night light with HDR.** *Settings › Night light › Night light with HDR* — *Unchanged* (default), *On* or *Off* — sets Windows Night Light while HDR is on and puts the previous on/off state back when HDR ends or the app exits. The new *Strength while HDR is on* slider applies a temporary 0–100 % level (about 6500K–1200K) only during HDR; the Windows strength and schedule are restored afterwards. If you never move the slider, only the on/off state is changed. If you or Night Light's schedule change it while HDR is on, the app leaves the newer change alone. The value Windows uses is undocumented; if its format is not recognised, the app warns that the option is unavailable and nothing is written. A *Restore now* button puts the saved state back immediately. Logged as `NIGHT`.
 
 ### Fixed
