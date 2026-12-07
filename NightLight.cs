@@ -219,6 +219,7 @@ namespace SmartHdrManager
         /// while HDR was on. Preview is always cleared.
         /// </summary>
         internal static bool TryRestoreSettings(NightLightSettings original, ulong appliedModified,
+                                                int appliedColorTemperature,
                                                 out bool restored, out string message)
         {
             lock (Gate)
@@ -230,13 +231,15 @@ namespace SmartHdrManager
                     return false;
                 }
 
-                if (NightLightPolicy.ShouldSkipSettingsRestore(current!, appliedModified, out message))
+                SettingsRestoreAction action = NightLightPolicy.DecideSettingsRestore(
+                    current!, original, appliedModified, appliedColorTemperature, out message);
+                if (action == SettingsRestoreAction.Skip)
                     return true;
 
                 ulong modified = NextSettingsModified(current!.ModifiedUnixSeconds, cloudTimestamp);
-                NightLightSettings target = original
-                    .WithPreviewing(false)
-                    .WithModified(modified);
+                NightLightSettings target = action == SettingsRestoreAction.Full
+                    ? original.WithPreviewing(false).WithModified(modified)
+                    : current.WithColorTemperature(original.ColorTemperature).WithPreviewing(false).WithModified(modified);
 
                 if (!TryReadSettingsLocked(out NightLightSettings? latest, out _, out string latestError))
                 {

@@ -339,17 +339,27 @@ internal static class NightLightTests
 
     private static void SettingsRestorePolicyTests()
     {
-        NightLightSettings current = new() { ModifiedUnixSeconds = 100 };
-        Check(!NightLightPolicy.ShouldSkipSettingsRestore(current, 100, out _),
-            "settings policy: our own write can be restored");
-        Check(!NightLightPolicy.ShouldSkipSettingsRestore(current, 120, out _),
-            "settings policy: an older value can be restored");
+        NightLightSettings original = new() { ColorTemperature = 3585, ModifiedUnixSeconds = 90 };
+        NightLightSettings current = new() { ColorTemperature = 1200, ModifiedUnixSeconds = 100 };
+        Check(NightLightPolicy.DecideSettingsRestore(current, original, 100, 1200, out _) == SettingsRestoreAction.Full,
+            "settings policy: our own write can be restored in full");
 
         current.ModifiedUnixSeconds = 121;
-        Check(NightLightPolicy.ShouldSkipSettingsRestore(current, 120, out string message),
-            "settings policy: a newer value wins");
-        Check(message.Contains("settings", StringComparison.OrdinalIgnoreCase),
+        Check(NightLightPolicy.DecideSettingsRestore(current, original, 100, 1200, out _) ==
+              SettingsRestoreAction.TemperatureOnly,
+            "settings policy: a newer schedule-only write still restores the strength");
+
+        current.ColorTemperature = 3400;
+        Check(NightLightPolicy.DecideSettingsRestore(current, original, 100, 1200, out string message) ==
+              SettingsRestoreAction.Skip,
+            "settings policy: a newer user strength wins");
+        Check(message.Contains("strength", StringComparison.OrdinalIgnoreCase),
             "settings policy: message explains why");
+
+        current = new NightLightSettings { ColorTemperature = 3585, ModifiedUnixSeconds = 121 };
+        Check(NightLightPolicy.DecideSettingsRestore(current, original, 100, 1200, out _) ==
+              SettingsRestoreAction.Skip,
+            "settings policy: already at the original strength – no write");
     }
 
     private static NightLightSettings DecodeSettings(byte[] data)

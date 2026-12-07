@@ -108,7 +108,7 @@ namespace SmartHdrManager
             RawBytes = RawBytes
         };
 
-        internal NightLightSettings WithColorTemperature(int kelvin)
+        internal NightLightSettings WithColorTemperature(int? kelvin)
         {
             var copy = Copy();
             copy.ColorTemperature = kelvin;

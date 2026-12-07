@@ -316,6 +316,7 @@ namespace SmartHdrManager
         {
             public NightLightSettings Original = null!; // settings before the app changed the strength
             public ulong AppliedModified;               // CloudStore timestamp of the settings value the app wrote
+            public int AppliedColorTemperature;         // color temperature the app wrote
         }
 
         private NightLightHold? _nightLightHold;
@@ -3005,7 +3006,8 @@ namespace SmartHdrManager
                         _nightLightSettingsHold = new NightLightSettingsHold
                         {
                             Original = previousSettings,
-                            AppliedModified = settingsModified
+                            AppliedModified = settingsModified,
+                            AppliedColorTemperature = NightLightStrength.KelvinFromPercent(strength.Value)
                         };
                         Log("NIGHT", $"Night light strength {strength.Value} % while HDR is on (temporary).");
                     }
@@ -3142,7 +3144,7 @@ namespace SmartHdrManager
             if (hold == null) return true;
 
             if (!NightLightController.TryRestoreSettings(hold.Original, hold.AppliedModified,
-                    out bool restored, out string message))
+                    hold.AppliedColorTemperature, out bool restored, out string message))
             {
                 _nextNightLightSettingsRestoreRetryMs = Now + 60_000;
                 Log("ERROR", $"Night light strength could not be restored: {message}");
@@ -3238,7 +3240,8 @@ namespace SmartHdrManager
                     _nightLightSettingsHold = new NightLightSettingsHold
                     {
                         Original = previous,
-                        AppliedModified = appliedModified
+                        AppliedModified = appliedModified,
+                        AppliedColorTemperature = NightLightStrength.KelvinFromPercent(percent)
                     };
                     Log("NIGHT", $"Night light strength {percent} % while HDR is on (temporary).");
                 }
@@ -3246,6 +3249,7 @@ namespace SmartHdrManager
             else
             {
                 _nightLightSettingsHold.AppliedModified = appliedModified;
+                _nightLightSettingsHold.AppliedColorTemperature = NightLightStrength.KelvinFromPercent(percent);
                 if (changed)
                     Log("NIGHT", $"Night light strength {percent} % while HDR is on (temporary).");
             }

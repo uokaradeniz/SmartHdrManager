@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.1 – 2026-12
+
+### Fixed
+- **Night Light strength after HDR.** Windows can update only the schedule/sunset fields of the Night Light settings while HDR is on. The app used to treat that as a newer user change and skipped the whole restore, leaving the temporary strength (for example 0 %) in place. It now restores the original color temperature while keeping the newer schedule; a newer user strength still wins.
+
 ## 3.1.0 – 2026-12
 
 ### New

@@ -41,18 +41,43 @@ namespace SmartHdrManager
             return false;
         }
 
-        /// <summary>True when the settings value was changed by the user or Windows after our write.</summary>
-        internal static bool ShouldSkipSettingsRestore(NightLightSettings current, ulong appliedModified,
-                                                       out string message)
+        /// <summary>
+        /// Decides how to restore the Night Light settings. A newer write can come from Windows updating
+        /// only the schedule/sunset fields; in that case the strength can still be restored without
+        /// overwriting the newer schedule. Only a newer color temperature means the user changed the
+        /// strength and should win.
+        /// </summary>
+        internal static SettingsRestoreAction DecideSettingsRestore(
+            NightLightSettings current, NightLightSettings original, ulong appliedModified,
+            int appliedColorTemperature, out string message)
         {
-            if (current.ModifiedUnixSeconds > appliedModified)
+            if (current.ModifiedUnixSeconds <= appliedModified)
             {
-                message = "Night light settings were changed while HDR was on – left as they are.";
-                return true;
+                message = string.Empty;
+                return SettingsRestoreAction.Full;
+            }
+
+            if (current.EffectiveColorTemperature != appliedColorTemperature)
+            {
+                message = "Night light strength was changed while HDR was on – left as it is.";
+                return SettingsRestoreAction.Skip;
+            }
+
+            if (current.EffectiveColorTemperature == original.EffectiveColorTemperature && !current.Previewing)
+            {
+                message = string.Empty;
+                return SettingsRestoreAction.Skip;
             }
 
             message = string.Empty;
-            return false;
+            return SettingsRestoreAction.TemperatureOnly;
         }
+    }
+
+    internal enum SettingsRestoreAction
+    {
+        Full,
+        TemperatureOnly,
+        Skip
     }
 }
