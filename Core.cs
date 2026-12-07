@@ -164,6 +164,11 @@ namespace SmartHdrManager
         // Games that closed within seconds after HDR was switched on for them (possible crash, e.g. with NVIDIA RTX HDR)
         public Dictionary<string, int> QuickExitCounts { get; set; } = new();
 
+        // Transient: the app exited/restarted while a game was still running and left HDR on. The next instance
+        // adopts ownership so HDR is switched off when that game ends (used by the self-updater restart).
+        public string? HdrLeftOnForGame { get; set; }
+        public DateTime? HdrLeftOnAtUtc { get; set; }
+
         // Full exe paths of programs added by hand or by hotkey (for their icons in the Games tab)
         public Dictionary<string, string> ProgramPaths { get; set; } = new();
 

@@ -1227,6 +1227,36 @@ namespace SmartHdrManager
             lock (Sync) Save();
         }
 
+        private bool AdoptHdrFromPreviousInstance(out string? game)
+        {
+            lock (Sync)
+            {
+                TimeSpan age = Config.HdrLeftOnAtUtc.HasValue
+                    ? DateTime.UtcNow - Config.HdrLeftOnAtUtc.Value
+                    : TimeSpan.MaxValue;
+                bool recent = age >= TimeSpan.Zero && age < TimeSpan.FromMinutes(10);
+                game = Config.HdrLeftOnForGame;
+                if (Config.HdrLeftOnForGame != null || Config.HdrLeftOnAtUtc != null)
+                {
+                    Config.HdrLeftOnForGame = null;
+                    Config.HdrLeftOnAtUtc = null;
+                    Save();
+                }
+                return recent;
+            }
+        }
+
+        private void ClearHdrLeftOnMarker()
+        {
+            lock (Sync)
+            {
+                if (Config.HdrLeftOnForGame == null && Config.HdrLeftOnAtUtc == null) return;
+                Config.HdrLeftOnForGame = null;
+                Config.HdrLeftOnAtUtc = null;
+                Save();
+            }
+        }
+
         /// <summary>
         /// Exit: if this app switched HDR on, go back to SDR (2.5.2 – before, HDR stayed on after "Exit"). HDR that was
         /// on before the app started or was switched by something else is left alone, and so is HDR for a game that is
@@ -1243,13 +1273,20 @@ namespace SmartHdrManager
                     : null;
                 if (busy != null)
                 {
-                    Log("SDR", $"App closed – HDR left on because {busy}.");
+                    lock (Sync)
+                    {
+                        Config.HdrLeftOnForGame = _runningGame ?? _externalHoldProcess ?? "launch";
+                        Config.HdrLeftOnAtUtc = DateTime.UtcNow;
+                        Save();   // the new instance must see this before it starts
+                    }
+                    Log("SDR", $"App closed – HDR left on because {busy}. The next start will adopt it and switch back when the game ends.");
                     return;
                 }
 
                 var target = Target(GetSnapshot());
                 Log("SDR", $"App closed – switching back to SDR ({target.Describe()}), HDR was switched on by this app.");
                 if (!HdrController.SetHdrState(false, target)) Log("ERROR", HdrController.LastError);
+                else ClearHdrLeftOnMarker();
             }
             catch (Exception ex)
             {
@@ -1511,8 +1548,22 @@ namespace SmartHdrManager
                     // First look (or other monitors): this is the starting point, nothing was switched by anyone yet
                     _expectAny = any;
                     _switchConfirmed = true;
-                    if (!_firstHdrQueryDone && any && !s.KeepDesktopSdr)
-                        Log("HDR", "HDR is already on – it is left as it is (the app only switches back HDR that it turned on itself).");
+                    if (!_firstHdrQueryDone)
+                    {
+                        if (any && !s.KeepDesktopSdr && AdoptHdrFromPreviousInstance(out string? leftFor))
+                        {
+                            _hdrOnByApp = true;
+                            _restoreHdr = false;
+                            Log("HDR", $"Adopted HDR left on for '{leftFor}' by the previous instance (update/restart) – " +
+                                       "it will be switched back when the game ends.");
+                        }
+                        else
+                        {
+                            ClearHdrLeftOnMarker();
+                            if (any && !s.KeepDesktopSdr)
+                                Log("HDR", "HDR is already on – it is left as it is (the app only switches back HDR that it turned on itself).");
+                        }
+                    }
                 }
 
                 // HDR changed although this app did not switch it: a game, Win+Alt+B, Windows Settings or another tool did
@@ -3314,6 +3365,7 @@ namespace SmartHdrManager
                     _hdrOnByApp = false;
                     _expectAny = false;
                     _switchConfirmed = false;
+                    ClearHdrLeftOnMarker();
                 }
                 _holdHdrUntilMs = 0;
                 _hdrAny = false;

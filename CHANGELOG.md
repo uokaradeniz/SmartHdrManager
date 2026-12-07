@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.2 – 2026-12
+
+### Fixed
+- **HDR after an update / app restart.** If the app restarts while a game is running (for example the self-updater installing a new version), it now remembers that it left HDR on for that game and adopts it on the next start. HDR is switched back when the game closes instead of staying on because the new instance saw it as “not ours”.
+
 ## 3.1.1 – 2026-12
 
 ### Fixed
