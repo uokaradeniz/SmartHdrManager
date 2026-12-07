@@ -5,6 +5,9 @@
 ### New
 - **Night light with HDR.** *Settings › Night light › Night light with HDR* — *Unchanged* (default), *On* or *Off* — sets Windows Night Light while HDR is on and puts the previous on/off state back when HDR ends or the app exits. The new *Strength while HDR is on* slider applies a temporary 0–100 % level (about 6500K–1200K) only during HDR; the Windows strength and schedule are restored afterwards. If you never move the slider, only the on/off state is changed. If you or Night Light's schedule change it while HDR is on, the app leaves the newer change alone. The value Windows uses is undocumented; if its format is not recognised, the app warns that the option is unavailable and nothing is written. A *Restore now* button puts the saved state back immediately. Logged as `NIGHT`.
 
+### Fixed
+- **HDR after sleep / lock screen.** Windows can switch HDR off or on while the lock/sign-in screen is up. The app now treats those changes as session/display events instead of a game or user decision, so it still switches HDR back when the game closes. `lockapp` / `logonui` are no longer treated as a full-screen game that keeps HDR on.
+
 ## 3.0.1 – 2026-11
 
 Thanks to [la773](https://github.com/la773) for the feature requests [#13](https://github.com/VantaCode420/SmartHdrManager/issues/13) and [#14](https://github.com/VantaCode420/SmartHdrManager/issues/14).

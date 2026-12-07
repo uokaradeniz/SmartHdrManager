@@ -302,6 +302,7 @@ namespace SmartHdrManager
         private long _hdrOnSinceMs;            // when HDR was last switched/seen on (0 = off)
         private bool _firstHdrQueryDone;
         private bool _apiLogged;
+        private volatile bool _sessionLocked;   // Windows session locked: HDR changes are not game/user decisions
 
         // ---- Night Light (engine thread only) ----
         private sealed class NightLightHold
@@ -1281,9 +1282,12 @@ namespace SmartHdrManager
             _wake.Set();
         }
 
+        /// <summary>Windows session lock state, from SystemEvents.SessionSwitch. While locked, HDR changes are
+        /// treated as session/display events instead of game/user decisions.</summary>
+        public void SetSessionLocked(bool locked) => _sessionLocked = locked;
+
         /// <summary>Forces the HDR state to be re-read on the next tick (display change, resume from sleep).</summary>
-        public void InvalidateHdrState(bool resumed = false)
-        {
+        public void InvalidateHdrState(bool resumed = false)        {
             // HDR lost right after a monitor was plugged in / switched on, or after waking up, was not turned off by you:
             // switch it on again if needed. Windows also reports "display settings changed" when HDR itself is
             // toggled (e.g. Win+Alt+B in a game), so only a changed monitor list counts – not every event.
@@ -1514,12 +1518,26 @@ namespace SmartHdrManager
                 // it. Logged with the window in front, so reports show which games switch HDR themselves. Right after an
                 // own switch, Windows may still report the old state for a moment: that is not a change by someone else
                 // (until the new state has been seen once, or 8 s have passed).
+                string front = string.IsNullOrEmpty(_foregroundProcess) ? "unknown" : _foregroundProcess;
+                bool lockScreen = _sessionLocked || IsLockScreenProcess(front);
                 bool towardOwn = _expectAny.HasValue && any == _expectAny.Value;
                 if (towardOwn) _switchConfirmed = true;
-                if (_firstHdrQueryDone && any != _hdrAny && sameTarget && !towardOwn &&
+                if (lockScreen)
+                {
+                    // The lock screen / sign-in screen can switch HDR while the session is locked. That is a
+                    // session/display event, not a game or a user decision: keep ownership for the running game,
+                    // otherwise the app never switches HDR back after the game closes.
+                    if (_firstHdrQueryDone && any != _hdrAny && sameTarget &&
+                        (_switchConfirmed || now - _lastAttemptMs > ExternalChangeGraceMs))
+                    {
+                        Log("INFO", $"Windows HDR turned {(any ? "ON" : "OFF")} while the session was locked – ignored " +
+                                    $"(not a game or user decision; window in front: {front}).");
+                        _expectAny = null;   // the lock screen invalidated our last expected state
+                    }
+                }
+                else if (_firstHdrQueryDone && any != _hdrAny && sameTarget && !towardOwn &&
                     (_switchConfirmed || now - _lastAttemptMs > ExternalChangeGraceMs))
                 {
-                    string front = string.IsNullOrEmpty(_foregroundProcess) ? "unknown" : _foregroundProcess;
                     Log("INFO", $"Windows HDR turned {(any ? "ON" : "OFF")} without this app – by a game, Win+Alt+B, Windows " +
                                 $"Settings or a display reconnect (window in front: {front}).");
                     _hdrOnByApp = false;   // not ours any more: never switched back by this app, left as it is on exit
@@ -1532,7 +1550,7 @@ namespace SmartHdrManager
                     // seconds later would fight the game – flicker, black screens. Keep HDR while that game runs, and
                     // switch back once it has closed (some games leave HDR on). Not for video players (madVR, MPC …)
                     // or browsers: they handle HDR themselves and are simply left alone.
-                    if (any && _foregroundFullscreen && front != "unknown" && front != "explorer" && front != "smarthdrmanager" &&
+                    if (any && _foregroundFullscreen && front != "unknown" && !IsShellProcess(front) &&
                         !s.AllVideoApps.Contains(front) && !s.ForceSdr.Contains(front) && !s.Ignored.Contains(front))
                     {
                         _externalHoldProcess = front;
@@ -1584,6 +1602,14 @@ namespace SmartHdrManager
             _queriedMonitors = target;
             _nextHdrQueryMs = now + HdrRequeryIntervalMs;
         }
+
+        private static bool IsLockScreenProcess(string process) =>
+            Cmp.Equals(process, "lockapp") || Cmp.Equals(process, "logonui");
+
+        private static bool IsShellProcess(string process) =>
+            IsLockScreenProcess(process) ||
+            Cmp.Equals(process, "explorer") ||
+            Cmp.Equals(process, "smarthdrmanager");
 
         private void PollHotkeysFallback(long now, string mode)
         {
