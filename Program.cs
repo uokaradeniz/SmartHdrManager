@@ -48,6 +48,7 @@ namespace SmartHdrManager
             // Re-read the HDR state right away when monitors change or the PC wakes up
             SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
             SystemEvents.PowerModeChanged += OnPowerModeChanged;
+            SystemEvents.SessionSwitch += OnSessionSwitch;
 
             _timer = new System.Windows.Forms.Timer { Interval = 500 };
             _timer.Tick += OnTick;
@@ -188,6 +189,12 @@ namespace SmartHdrManager
 
         private void OnDisplaySettingsChanged(object? sender, EventArgs e) => _engine.InvalidateHdrState();
 
+        private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)
+        {
+            if (e.Reason == SessionSwitchReason.SessionLock) _engine.SetSessionLocked(true);
+            else if (e.Reason == SessionSwitchReason.SessionUnlock) _engine.SetSessionLocked(false);
+        }
+
         private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
         {
             if (e.Mode == PowerModes.Resume)
@@ -313,6 +320,7 @@ namespace SmartHdrManager
             _timer.Stop();
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            SystemEvents.SessionSwitch -= OnSessionSwitch;
             _hotkeys?.Dispose();
             _engine.Stop();
 
