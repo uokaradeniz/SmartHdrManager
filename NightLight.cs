@@ -265,6 +265,56 @@ namespace SmartHdrManager
             }
         }
 
+        /// <summary>
+        /// Writes the current settings once with the preview flag and clears it again. Windows uses this
+        /// to repaint the stored Night Light temperature immediately instead of waiting for a state switch.
+        /// </summary>
+        internal static bool TryPulsePreview(out string error)
+        {
+            lock (Gate)
+            {
+                if (!TryReadSettingsLocked(out NightLightSettings? current, out ulong cloudTimestamp, out error))
+                    return false;
+                if (current!.Previewing)
+                {
+                    error = string.Empty;
+                    return true;   // already previewing: the current temperature is visible
+                }
+
+                ulong onModified = NextSettingsModified(current.ModifiedUnixSeconds, cloudTimestamp);
+                if (!WriteSettingsLocked(current.WithPreviewing(true).WithModified(onModified), out error))
+                    return false;
+                _highestSettingsModified = onModified;
+
+                System.Threading.Thread.Sleep(60);
+
+                for (int attempt = 1; attempt <= 3; attempt++)
+                {
+                    if (!TryReadSettingsLocked(out NightLightSettings? latest, out ulong latestCloud,
+                            out string readError))
+                    {
+                        error = readError;
+                    }
+                    else
+                    {
+                        ulong offModified = NextSettingsModified(latest!.ModifiedUnixSeconds, latestCloud);
+                        if (WriteSettingsLocked(latest.WithPreviewing(false).WithModified(offModified),
+                                out string writeError))
+                        {
+                            _highestSettingsModified = offModified;
+                            error = string.Empty;
+                            return true;
+                        }
+                        error = writeError;
+                    }
+
+                    if (attempt < 3) System.Threading.Thread.Sleep(20);
+                }
+
+                return false;
+            }
+        }
+
         internal static int KelvinFromPercent(int percent) => NightLightStrength.KelvinFromPercent(percent);
 
         internal static int PercentFromKelvin(int kelvin) => NightLightStrength.PercentFromKelvin(kelvin);

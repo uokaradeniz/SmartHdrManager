@@ -1219,8 +1219,8 @@ namespace SmartHdrManager
             try { finished = _thread == null || _thread.Join(2000); } catch { }
             if (finished)   // never while the engine thread might still switch
             {
-                RestoreNightLightSettings("app exit");
                 RestoreNightLight("app exit");
+                RestoreNightLightSettings("app exit");
                 if (_alwaysActive) ExitAlwaysHdr();
                 else RestoreSdrOnExit();
             }
@@ -3018,10 +3018,10 @@ namespace SmartHdrManager
                 _nightLightReleasedForHdr = false;
                 _nextNightLightApplyRetryMs = 0;
                 _nextNightLightSettingsApplyRetryMs = 0;
-                if (_nightLightSettingsHold != null && now >= _nextNightLightSettingsRestoreRetryMs)
-                    RestoreNightLightSettings(!hdrOn ? "HDR off" : "setting changed");
                 if (_nightLightHold != null && now >= _nextNightLightRestoreRetryMs)
                     RestoreNightLight(!hdrOn ? "HDR off" : "setting changed");
+                if (_nightLightSettingsHold != null && now >= _nextNightLightSettingsRestoreRetryMs)
+                    RestoreNightLightSettings(!hdrOn ? "HDR off" : "setting changed");
                 return;
             }
 
@@ -3031,7 +3031,7 @@ namespace SmartHdrManager
                 _nightLightSettingsCheckedForHdr = false;
                 _nextNightLightSettingsApplyRetryMs = 0;
                 if (_nightLightSettingsHold != null && now >= _nextNightLightSettingsRestoreRetryMs)
-                    RestoreNightLightSettings("setting changed");
+                    RestoreNightLightSettings("setting changed", pulsePreview: false);
             }
 
             bool desired = mode == NightLightModes.On;
@@ -3189,7 +3189,7 @@ namespace SmartHdrManager
         }
 
         /// <summary>Puts the saved Night Light strength back. Keeps the hold for a later retry if a write fails.</summary>
-        private bool RestoreNightLightSettings(string reason)
+        private bool RestoreNightLightSettings(string reason, bool pulsePreview = true)
         {
             NightLightSettingsHold? hold = _nightLightSettingsHold;
             if (hold == null) return true;
@@ -3208,6 +3208,15 @@ namespace SmartHdrManager
                 Log("NIGHT", $"Night light strength restored to the previous value ({reason}).");
             else if (message.Length > 0)
                 Log("NIGHT", message);
+
+            // A settings write while Night Light is on can be stored without repainting the screen.
+            // Pulse the preview flag so the restored temperature is visible immediately.
+            if (pulsePreview &&
+                NightLightController.TryRead(out NightLightState? state, out _) && state != null && state.Enabled &&
+                !NightLightController.TryPulsePreview(out string previewError))
+            {
+                Log("ERROR", $"Night light preview could not be refreshed: {previewError}");
+            }
             return true;
         }
 
@@ -3312,7 +3321,6 @@ namespace SmartHdrManager
             RestoreNightLight("restore requested");
             RestoreNightLightSettings("restore requested");
         });
-
         // ------------------------------------------------------------------
         // Switching HDR / SDR (engine thread only)
         // ------------------------------------------------------------------

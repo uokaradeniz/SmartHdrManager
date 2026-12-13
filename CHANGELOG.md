@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.3 – 2026-12
+
+### Fixed
+- **Night Light strength stayed at the HDR value on the desktop.** While Night Light is on, Windows can store a restored strength without repainting the screen, so it looked stuck at the temporary 5 %. The app now briefly uses the preview flag after restoring the original strength, so the desktop updates immediately instead of waiting for Night Light to be switched off and on.
+
 ## 3.1.2 – 2026-12
 
 ### Fixed
