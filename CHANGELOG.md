@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.1.4 – 2026-12
+
+### Fixed
+- **Night Light strength was treated as a user change after Windows Settings was opened.** Windows Settings and the app can store the same slider strength as slightly different kelvin values. The restore check now allows a 150 K difference, so the original strength is restored instead of being skipped and the temporary value becoming permanent. A clearly different user strength still wins. Restore log lines now include the original and temporary percentages.
+- **Night Light strength stayed at the HDR value on the desktop.** The restored strength is now followed by a short preview pulse, so Windows repaints the desktop immediately instead of waiting for Night Light to be switched off and on.
+
 ## 3.1.3 – 2026-12
 
 ### Fixed

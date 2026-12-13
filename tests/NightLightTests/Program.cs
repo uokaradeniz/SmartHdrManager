@@ -356,8 +356,19 @@ internal static class NightLightTests
         Check(message.Contains("strength", StringComparison.OrdinalIgnoreCase),
             "settings policy: message explains why");
 
+        NightLightSettings wideOriginal = new() { ColorTemperature = 4380, ModifiedUnixSeconds = 90 };
+        NightLightSettings rounded = new() { ColorTemperature = 6100, ModifiedUnixSeconds = 121 };
+        Check(NightLightPolicy.DecideSettingsRestore(rounded, wideOriginal, 100, 6235, out _) ==
+              SettingsRestoreAction.TemperatureOnly,
+            "settings policy: Windows rounding of the same 5 % still restores");
+
+        rounded.ColorTemperature = 5970;
+        Check(NightLightPolicy.DecideSettingsRestore(rounded, wideOriginal, 100, 6235, out _) ==
+              SettingsRestoreAction.Skip,
+            "settings policy: a clearly different strength still wins");
+
         current = new NightLightSettings { ColorTemperature = 3585, ModifiedUnixSeconds = 121 };
-        Check(NightLightPolicy.DecideSettingsRestore(current, original, 100, 1200, out _) ==
+        Check(NightLightPolicy.DecideSettingsRestore(current, original, 100, 3585, out _) ==
               SettingsRestoreAction.Skip,
             "settings policy: already at the original strength – no write");
     }

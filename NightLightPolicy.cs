@@ -1,3 +1,5 @@
+using System;
+
 namespace SmartHdrManager
 {
     /// <summary>
@@ -6,6 +8,10 @@ namespace SmartHdrManager
     /// </summary>
     internal static class NightLightPolicy
     {
+        // Windows Settings and the app can map the same slider percentage to slightly different
+        // kelvin values. Treat values within this distance as the temporary strength we wrote.
+        private const int TemperatureToleranceKelvin = 150;
+
         /// <summary>
         /// True when restoring would overwrite a newer state: the value is already back to the saved
         /// state, changed by the user/program, or changed by the Night Light schedule after the app's
@@ -57,13 +63,16 @@ namespace SmartHdrManager
                 return SettingsRestoreAction.Full;
             }
 
-            if (current.EffectiveColorTemperature != appliedColorTemperature)
+            if (Math.Abs(current.EffectiveColorTemperature - appliedColorTemperature) > TemperatureToleranceKelvin)
             {
-                message = "Night light strength was changed while HDR was on – left as it is.";
+                int currentPercent = NightLightStrength.PercentFromKelvin(current.EffectiveColorTemperature);
+                int appliedPercent = NightLightStrength.PercentFromKelvin(appliedColorTemperature);
+                message = $"Night light strength was changed while HDR was on ({currentPercent} % instead of the temporary {appliedPercent} %) – left as it is.";
                 return SettingsRestoreAction.Skip;
             }
 
-            if (current.EffectiveColorTemperature == original.EffectiveColorTemperature && !current.Previewing)
+            if (Math.Abs(current.EffectiveColorTemperature - original.EffectiveColorTemperature) <= TemperatureToleranceKelvin &&
+                !current.Previewing)
             {
                 message = string.Empty;
                 return SettingsRestoreAction.Skip;

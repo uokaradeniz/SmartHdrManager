@@ -3194,6 +3194,8 @@ namespace SmartHdrManager
             NightLightSettingsHold? hold = _nightLightSettingsHold;
             if (hold == null) return true;
 
+            int originalPercent = NightLightStrength.PercentFromKelvin(hold.Original.EffectiveColorTemperature);
+            int appliedPercent = NightLightStrength.PercentFromKelvin(hold.AppliedColorTemperature);
             if (!NightLightController.TryRestoreSettings(hold.Original, hold.AppliedModified,
                     hold.AppliedColorTemperature, out bool restored, out string message))
             {
@@ -3205,7 +3207,7 @@ namespace SmartHdrManager
             _nightLightSettingsHold = null;
             _nextNightLightSettingsRestoreRetryMs = 0;
             if (restored)
-                Log("NIGHT", $"Night light strength restored to the previous value ({reason}).");
+                Log("NIGHT", $"Night light strength restored to {originalPercent} % (was {appliedPercent} %) ({reason}).");
             else if (message.Length > 0)
                 Log("NIGHT", message);
 
