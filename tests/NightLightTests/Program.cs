@@ -101,6 +101,7 @@ internal static class NightLightTests
         RejectsMalformed();
         DoesNotMutate();
         RestorePolicyTests();
+        ScheduleEvaluationTests();
         SettingsRoundTrips();
         SettingsValues();
         SettingsColorTemperature();
@@ -221,29 +222,107 @@ internal static class NightLightTests
         NightLightState on = State(true, NightLightTransitionCause.Manual, 100);
         NightLightState off = State(false, NightLightTransitionCause.Manual, 102);
 
-        Check(NightLightPolicy.ShouldSkipRestore(on, on, expectedCurrentEnabled: false,
-            appliedModified: 102, out _), "already back at the original state: skip restore");
+        Check(NightLightPolicy.ShouldSkipRestore(on, expectedCurrentEnabled: false, targetEnabled: true,
+            appliedModified: 102, out _), "already at the restore target: skip restore");
 
-        Check(!NightLightPolicy.ShouldSkipRestore(off, on, expectedCurrentEnabled: false,
+        Check(!NightLightPolicy.ShouldSkipRestore(off, expectedCurrentEnabled: false, targetEnabled: true,
             appliedModified: 102, out _), "our own changed state: restore");
 
         NightLightState scheduledOff = State(false, NightLightTransitionCause.Scheduled, 120);
-        Check(NightLightPolicy.ShouldSkipRestore(scheduledOff, on, expectedCurrentEnabled: false,
+        Check(NightLightPolicy.ShouldSkipRestore(scheduledOff, expectedCurrentEnabled: false, targetEnabled: true,
             appliedModified: 102, out string scheduleMessage), "newer scheduled state: skip restore");
         Check(scheduleMessage.Contains("schedule", StringComparison.OrdinalIgnoreCase),
             "newer scheduled state: message mentions the schedule");
 
         NightLightState scheduledBeforeWrite = State(false, NightLightTransitionCause.Scheduled, 90);
-        Check(!NightLightPolicy.ShouldSkipRestore(scheduledBeforeWrite, on, expectedCurrentEnabled: false,
+        Check(!NightLightPolicy.ShouldSkipRestore(scheduledBeforeWrite, expectedCurrentEnabled: false, targetEnabled: true,
             appliedModified: 102, out _), "scheduled cause older than our write: restore");
 
         NightLightState manualSame = State(false, NightLightTransitionCause.Manual, 120);
-        Check(!NightLightPolicy.ShouldSkipRestore(manualSame, on, expectedCurrentEnabled: false,
+        Check(!NightLightPolicy.ShouldSkipRestore(manualSame, expectedCurrentEnabled: false, targetEnabled: true,
             appliedModified: 102, out _), "manual write to the same state: restore");
 
-        Check(NightLightPolicy.ShouldSkipRestore(on, off, expectedCurrentEnabled: false,
+        Check(NightLightPolicy.ShouldSkipRestore(on, expectedCurrentEnabled: false, targetEnabled: false,
             appliedModified: 102, out string unexpectedMessage), "state matching neither side: skip restore");
         Check(unexpectedMessage.Length > 0, "state matching neither side: message explains why");
+
+        // The schedule target can differ from the saved state.
+        Check(NightLightPolicy.ShouldSkipRestore(on, expectedCurrentEnabled: true, targetEnabled: true,
+            appliedModified: 102, out _), "already on for the schedule: skip restore");
+        Check(NightLightPolicy.ShouldSkipRestore(off, expectedCurrentEnabled: true, targetEnabled: true,
+            appliedModified: 102, out _), "newer state off: skip restore");
+    }
+
+    private static void ScheduleEvaluationTests()
+    {
+        var sunset = new NightLightSettings
+        {
+            ScheduleEnabled = true,
+            OnSunSchedule = true,
+            Sunset = new NightLightTimeBlock { Hour = 17, Minute = 36 },
+            Sunrise = new NightLightTimeBlock { Hour = 8, Minute = 21 }
+        };
+
+        var evening = NightLightPolicy.EvaluateSchedule(sunset, new DateTime(2026, 12, 14, 18, 5, 0));
+        Check(evening.Enabled && evening.ExpectedOn, "sunset schedule: evening expects on");
+        Check(evening.LatestTransitionLocal == new DateTime(2026, 12, 14, 17, 36, 0),
+            "sunset schedule: latest transition is today's sunset");
+
+        var afternoon = NightLightPolicy.EvaluateSchedule(sunset, new DateTime(2026, 12, 14, 15, 10, 0));
+        Check(afternoon.Enabled && !afternoon.ExpectedOn, "sunset schedule: afternoon expects off");
+        Check(afternoon.LatestTransitionLocal == new DateTime(2026, 12, 14, 8, 21, 0),
+            "sunset schedule: latest transition is today's sunrise");
+
+        var earlyMorning = NightLightPolicy.EvaluateSchedule(sunset, new DateTime(2026, 12, 14, 7, 0, 0));
+        Check(earlyMorning.Enabled && earlyMorning.ExpectedOn, "sunset schedule: before sunrise expects on");
+        Check(earlyMorning.LatestTransitionLocal == new DateTime(2026, 12, 13, 17, 36, 0),
+            "sunset schedule: before sunrise uses yesterday's sunset");
+
+        var hours = new NightLightSettings
+        {
+            ScheduleEnabled = true,
+            OnSunSchedule = false,
+            SetHoursStart = new NightLightTimeBlock { Hour = 21, Minute = 0 },
+            SetHoursEnd = new NightLightTimeBlock { Hour = 7, Minute = 0 }
+        };
+
+        var night = NightLightPolicy.EvaluateSchedule(hours, new DateTime(2026, 12, 14, 22, 0, 0));
+        Check(night.Enabled && night.ExpectedOn, "set hours: night expects on");
+        Check(night.LatestTransitionLocal == new DateTime(2026, 12, 14, 21, 0, 0),
+            "set hours: latest transition is tonight's start");
+
+        var day = NightLightPolicy.EvaluateSchedule(hours, new DateTime(2026, 12, 14, 18, 0, 0));
+        Check(day.Enabled && !day.ExpectedOn, "set hours: day expects off");
+        Check(day.LatestTransitionLocal == new DateTime(2026, 12, 14, 7, 0, 0),
+            "set hours: latest transition is this morning's end");
+
+        var disabled = new NightLightSettings { ScheduleEnabled = false };
+        var off = NightLightPolicy.EvaluateSchedule(disabled, new DateTime(2026, 12, 14, 22, 0, 0));
+        Check(!off.Enabled, "disabled schedule: no target");
+
+        // HDR hold started before sunset and ended after it: the schedule must win.
+        Check(NightLightPolicy.ResolveRestoreTarget(
+                originalEnabled: false,
+                holdStartedAtLocal: new DateTime(2026, 12, 14, 15, 10, 0),
+                settings: sunset,
+                nowLocal: new DateTime(2026, 12, 14, 18, 5, 0)),
+            "HDR across sunset: restore target is on");
+
+        // HDR entirely after sunset: the user's pre-HDR off state wins.
+        Check(!NightLightPolicy.ResolveRestoreTarget(
+                originalEnabled: false,
+                holdStartedAtLocal: new DateTime(2026, 12, 14, 18, 10, 0),
+                settings: sunset,
+                nowLocal: new DateTime(2026, 12, 14, 19, 0, 0)),
+            "HDR after sunset: restore target is the saved off state");
+
+        // HDR across sunrise: the schedule must win.
+        Check(!NightLightPolicy.ResolveRestoreTarget(
+                originalEnabled: true,
+                holdStartedAtLocal: new DateTime(2026, 12, 14, 7, 0, 0),
+                settings: sunset,
+                nowLocal: new DateTime(2026, 12, 14, 9, 0, 0)),
+            "HDR across sunrise: restore target is off");
     }
 
     private static void SettingsRoundTrips()

@@ -13,15 +13,15 @@ namespace SmartHdrManager
         private const int TemperatureToleranceKelvin = 150;
 
         /// <summary>
-        /// True when restoring would overwrite a newer state: the value is already back to the saved
-        /// state, changed by the user/program, or changed by the Night Light schedule after the app's
+        /// True when restoring would overwrite a newer state: the value is already at the restore
+        /// target, changed by the user/program, or changed by the Night Light schedule after the app's
         /// own write.
         /// </summary>
-        internal static bool ShouldSkipRestore(NightLightState current, NightLightState original,
-                                               bool expectedCurrentEnabled, ulong appliedModified,
-                                               out string message)
+        internal static bool ShouldSkipRestore(NightLightState current,
+                                               bool expectedCurrentEnabled, bool targetEnabled,
+                                               ulong appliedModified, out string message)
         {
-            if (current.Enabled == original.Enabled)
+            if (current.Enabled == targetEnabled)
             {
                 message = string.Empty;
                 return true;
@@ -45,6 +45,78 @@ namespace SmartHdrManager
 
             message = string.Empty;
             return false;
+        }
+
+        /// <summary>
+        /// Returns the schedule window that applies at <paramref name="nowLocal"/>: whether the
+        /// schedule is enabled, whether Night Light should be on, and the latest transition time.
+        /// The schedule is read from the same settings value that Windows Settings writes.
+        /// </summary>
+        internal static (bool Enabled, bool ExpectedOn, DateTime LatestTransitionLocal) EvaluateSchedule(
+            NightLightSettings? settings, DateTime nowLocal)
+        {
+            if (settings == null || !settings.ScheduleEnabled)
+                return (false, false, DateTime.MinValue);
+
+            byte onHour;
+            byte onMinute;
+            byte offHour;
+            byte offMinute;
+
+            if (settings.OnSunSchedule)
+            {
+                onHour = settings.Sunset?.Hour ?? 0;
+                onMinute = settings.Sunset?.Minute ?? 0;
+                offHour = settings.Sunrise?.Hour ?? 0;
+                offMinute = settings.Sunrise?.Minute ?? 0;
+            }
+            else
+            {
+                (byte Hour, byte Minute) start = settings.ScheduledStart();
+                (byte Hour, byte Minute) end = settings.ScheduledEnd();
+                onHour = start.Hour;
+                onMinute = start.Minute;
+                offHour = end.Hour;
+                offMinute = end.Minute;
+            }
+
+            TimeSpan onTime = new TimeSpan(onHour, onMinute, 0);
+            TimeSpan offTime = new TimeSpan(offHour, offMinute, 0);
+            if (onTime == offTime)
+                return (false, false, DateTime.MinValue);
+
+            DateTime todayOn = nowLocal.Date + onTime;
+            DateTime todayOff = nowLocal.Date + offTime;
+            DateTime lastOn = todayOn <= nowLocal ? todayOn : todayOn.AddDays(-1);
+            DateTime lastOff = todayOff <= nowLocal ? todayOff : todayOff.AddDays(-1);
+
+            if (lastOn >= lastOff)
+                return (true, true, lastOn);
+
+            return (true, false, lastOff);
+        }
+
+        /// <summary>
+        /// Chooses the on/off state to restore when HDR ends. Normally this is the state that was
+        /// saved before HDR started. If a scheduled Night Light transition happened while HDR was
+        /// on, the schedule has taken over and its expected state wins instead.
+        /// </summary>
+        internal static bool ResolveRestoreTarget(bool originalEnabled, DateTime holdStartedAtLocal,
+                                                  NightLightSettings? settings, DateTime nowLocal)
+        {
+            if (settings == null)
+                return originalEnabled;
+
+            (bool Enabled, bool ExpectedOn, DateTime LatestTransitionLocal) window =
+                EvaluateSchedule(settings, nowLocal);
+
+            if (!window.Enabled)
+                return originalEnabled;
+
+            if (window.LatestTransitionLocal > holdStartedAtLocal)
+                return window.ExpectedOn;
+
+            return originalEnabled;
         }
 
         /// <summary>

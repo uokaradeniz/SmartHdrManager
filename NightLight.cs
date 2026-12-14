@@ -110,12 +110,13 @@ namespace SmartHdrManager
         }
 
         /// <summary>
-        /// Restores <paramref name="original"/> if the value still is the state this app set
-        /// (<paramref name="expectedCurrentEnabled"/>) and no scheduled transition has taken over.
-        /// If the user or the schedule changed it in the meantime, the newer change wins and nothing
-        /// is written.
+        /// Restores the saved state to <paramref name="targetEnabled"/> if the value still is the
+        /// state this app set (<paramref name="expectedCurrentEnabled"/>) and no newer write has
+        /// taken over. The caller can pass a schedule-derived target when a scheduled transition
+        /// happened during the hold. If the user or the schedule changed it in the meantime, the
+        /// newer change wins and nothing is written.
         /// </summary>
-        internal static bool TryRestore(NightLightState original, bool expectedCurrentEnabled,
+        internal static bool TryRestore(NightLightState original, bool expectedCurrentEnabled, bool targetEnabled,
                                        ulong appliedModified, out bool restored, out string message)
         {
             lock (Gate)
@@ -127,12 +128,13 @@ namespace SmartHdrManager
                     return false;
                 }
 
-                if (NightLightPolicy.ShouldSkipRestore(current!, original, expectedCurrentEnabled,
+                if (NightLightPolicy.ShouldSkipRestore(current!, expectedCurrentEnabled, targetEnabled,
                                                        appliedModified, out message))
                     return true;
 
                 ulong modified = NextModified(current!.ModifiedUnixSeconds);
                 NightLightState target = original
+                    .WithEnabled(targetEnabled)
                     .WithManualTransition(FileTimeNow())
                     .WithModified(modified);
 

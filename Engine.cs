@@ -310,6 +310,7 @@ namespace SmartHdrManager
             public NightLightState Original = null!;   // state before the app changed it
             public bool Desired;                       // state the app set
             public ulong AppliedModified;              // CloudStore timestamp of the value the app wrote
+            public DateTime StartedAtLocal;            // wall-clock time the hold began
         }
 
         private sealed class NightLightSettingsHold
@@ -3158,7 +3159,8 @@ namespace SmartHdrManager
                 {
                     Original = previous,
                     Desired = desired,
-                    AppliedModified = appliedModified
+                    AppliedModified = appliedModified,
+                    StartedAtLocal = DateTime.Now
                 };
                 Log("NIGHT", $"Night light {(desired ? "on" : "off")} while HDR is on " +
                              $"(was {(previous.Enabled ? "on" : "off")}). Strength and schedule left untouched.");
@@ -3171,7 +3173,14 @@ namespace SmartHdrManager
             NightLightHold? hold = _nightLightHold;
             if (hold == null) return true;
 
-            if (!NightLightController.TryRestore(hold.Original, hold.Desired, hold.AppliedModified,
+            bool targetEnabled = hold.Original.Enabled;
+            if (NightLightController.TryReadSettings(out NightLightSettings? settings, out _) && settings != null)
+            {
+                targetEnabled = NightLightPolicy.ResolveRestoreTarget(
+                    hold.Original.Enabled, hold.StartedAtLocal, settings, DateTime.Now);
+            }
+
+            if (!NightLightController.TryRestore(hold.Original, hold.Desired, targetEnabled, hold.AppliedModified,
                     out bool restored, out string message))
             {
                 _nextNightLightRestoreRetryMs = Now + 60_000;
@@ -3182,9 +3191,20 @@ namespace SmartHdrManager
             _nightLightHold = null;
             _nextNightLightRestoreRetryMs = 0;
             if (restored)
-                Log("NIGHT", $"Night light back {(hold.Original.Enabled ? "on" : "off")} ({reason}).");
+            {
+                if (targetEnabled != hold.Original.Enabled)
+                    Log("NIGHT", $"Night light {(targetEnabled ? "on" : "off")} for the schedule ({reason}).");
+                else
+                    Log("NIGHT", $"Night light back {(targetEnabled ? "on" : "off")} ({reason}).");
+            }
             else if (message.Length > 0)
+            {
                 Log("NIGHT", message);
+            }
+            else if (targetEnabled != hold.Original.Enabled)
+            {
+                Log("NIGHT", $"Night light {(targetEnabled ? "on" : "off")} for the schedule (already set, {reason}).");
+            }
             return true;
         }
 
