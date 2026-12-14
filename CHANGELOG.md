@@ -1,9 +1,13 @@
 # Changelog
 
-## 3.1.4 – 2026-12
+## 3.1.5 – 2026-12
 
 ### Fixed
 - **Night Light turned off after HDR when the schedule started during the session.** If a scheduled Night Light transition happened while HDR was on, the app now restores the schedule's expected state instead of the pre-HDR on/off state. If no transition happened during the hold, the saved state is restored as before. This covers sunset starting during a game and sunrise starting during a game, including the case where Windows did not write a new state because Night Light was already on.
+
+## 3.1.4 – 2026-12
+
+### Fixed
 - **Night Light strength was treated as a user change after Windows Settings was opened.** Windows Settings and the app can store the same slider strength as slightly different kelvin values. The restore check now allows a 150 K difference, so the original strength is restored instead of being skipped and the temporary value becoming permanent. A clearly different user strength still wins. Restore log lines now include the original and temporary percentages.
 - **Night Light strength stayed at the HDR value on the desktop.** The restored strength is now followed by a short preview pulse, so Windows repaints the desktop immediately instead of waiting for Night Light to be switched off and on.
 
