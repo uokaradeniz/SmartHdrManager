@@ -16,6 +16,16 @@ namespace SmartHdrManager
             : Unchanged;
     }
 
+    /// <summary>When the Night Light setting should be applied.</summary>
+    public static class NightLightApplyModes
+    {
+        public const string Always = "Always";
+        public const string OnlyWhenOn = "OnlyWhenOn";
+
+        public static string Normalize(string? mode) =>
+            string.Equals(mode, OnlyWhenOn, StringComparison.OrdinalIgnoreCase) ? OnlyWhenOn : Always;
+    }
+
     /// <summary>
     /// Reads and changes the on/off state of Windows Night Light, and temporarily changes its strength
     /// while HDR is on.

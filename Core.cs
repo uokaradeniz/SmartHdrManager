@@ -152,6 +152,10 @@ namespace SmartHdrManager
         // strength slider and restored when HDR ends. The previous on/off state is restored on exit.
         public string NightLightDuringHdr { get; set; } = NightLightModes.Unchanged;
 
+        // "Always" (default): apply the setting even if Night Light was off when HDR started.
+        // "OnlyWhenOn": leave Night Light alone unless it was already on when HDR started.
+        public string NightLightApplyMode { get; set; } = NightLightApplyModes.Always;
+
         // Preferred Night Light strength (0–100 %) while HDR is on. Null = use the current Windows strength
         // until the user moves the slider. The original strength/schedule are restored when HDR ends.
         public int? NightLightStrengthDuringHdr { get; set; } = null;

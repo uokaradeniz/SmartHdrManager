@@ -135,6 +135,7 @@ namespace SmartHdrManager
             public readonly HashSet<string> HdrOnlyApps;    // browsers / players set to "only HDR videos"
             public readonly bool KeepDesktopSdr;            // 2.5 behaviour: also switch back HDR the app did not turn on
             public readonly string NightLightDuringHdr;     // Windows Night Light while HDR is on: Unchanged / On / Off
+            public readonly string NightLightApplyMode;      // Always / OnlyWhenOn
             public readonly int? NightLightStrengthDuringHdr; // preferred strength 0–100 % while HDR is on
             public readonly bool AlwaysHdr;                 // Always-HDR mode on (and possible on this Windows)
             public readonly int ShadowLift;                 // Always-HDR: shadow lift of the SDR correction, 0–100 %
@@ -196,6 +197,7 @@ namespace SmartHdrManager
                 }
                 KeepDesktopSdr = c.KeepDesktopSdr;
                 NightLightDuringHdr = NightLightModes.Normalize(c.NightLightDuringHdr);
+                NightLightApplyMode = NightLightApplyModes.Normalize(c.NightLightApplyMode);
                 NightLightStrengthDuringHdr = c.NightLightStrengthDuringHdr is int strength
                     ? Math.Clamp(strength, 0, 100)
                     : null;
@@ -3037,6 +3039,28 @@ namespace SmartHdrManager
 
             bool desired = mode == NightLightModes.On;
 
+            // Optional: only apply the Night Light setting when Night Light was already on when HDR started.
+            // If it was off, leave both its state and strength completely alone for this HDR session.
+            if (_nightLightHold == null && _nightLightSettingsHold == null &&
+                !_nightLightCheckedForHdr && !_nightLightSettingsCheckedForHdr &&
+                s.NightLightApplyMode == NightLightApplyModes.OnlyWhenOn)
+            {
+                if (!NightLightController.TryRead(out NightLightState? initial, out string initialError) || initial == null)
+                {
+                    _nightLightCheckedForHdr = true;
+                    _nightLightSettingsCheckedForHdr = true;
+                    Log("NIGHT", $"Night light left alone: its state could not be read ({initialError}).");
+                    return;
+                }
+                if (!initial.Enabled)
+                {
+                    _nightLightCheckedForHdr = true;
+                    _nightLightSettingsCheckedForHdr = true;
+                    Log("NIGHT", "Night light was off when HDR started – left alone (Only when Night Light is on).");
+                    return;
+                }
+            }
+
             // Apply the preferred strength once per HDR session, also when the on/off state was already on.
             if (mode == NightLightModes.On && !Paused && !_nightLightSettingsCheckedForHdr &&
                 _nightLightSettingsHold == null && now >= _nextNightLightSettingsApplyRetryMs)
@@ -4338,6 +4362,7 @@ namespace SmartHdrManager
                 if (!string.IsNullOrWhiteSpace(kv.Key) && kv.Value > 0) quick[kv.Key.Trim().ToLowerInvariant()] = Math.Min(kv.Value, 99);
             c.QuickExitCounts = quick;
             c.NightLightDuringHdr = NightLightModes.Normalize(c.NightLightDuringHdr);
+            c.NightLightApplyMode = NightLightApplyModes.Normalize(c.NightLightApplyMode);
             if (c.NightLightStrengthDuringHdr is int strength)
                 c.NightLightStrengthDuringHdr = Math.Clamp(strength, 0, 100);
             return c;

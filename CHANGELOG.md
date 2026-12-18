@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.6 – 2026-12
+
+### New
+- **When to apply Night Light.** *Settings › Night light › When to apply* offers **Always** (default) and **Only when on**. With *Only when on*, if Night Light was off when HDR started, the app leaves both its on/off state and its strength completely alone for that HDR session – a game no longer turns Night Light on just because the slider is set to 5 %. If Night Light was already on, the setting and strength are applied and restored as before.
+
 ## 3.1.5 – 2026-12
 
 ### Fixed

@@ -81,6 +81,8 @@ namespace SmartHdrManager
         // Night light (Windows Night Light while HDR is on)
         private readonly SegmentedTabs _nightLightMode = new() { Size = new Size(240, 34) };
         private static readonly string[] NightLightModeNames = { NightLightModes.Unchanged, NightLightModes.On, NightLightModes.Off };
+        private readonly SegmentedTabs _nightLightApplyMode = new() { Size = new Size(220, 34) };
+        private static readonly string[] NightLightApplyModeValues = { NightLightApplyModes.Always, NightLightApplyModes.OnlyWhenOn };
         private readonly ModernButton _nightLightRestore = new() { Text = "Restore now", AutoSize = true };
         private readonly ModernSlider _nightLightStrength = new() { Minimum = 0, Maximum = 100, Step = 5 };
         private SettingText? _nightLightDesc;
@@ -494,6 +496,11 @@ namespace SmartHdrManager
             var nightLightRow = SettingRow("Night light with HDR", NightLightDefaultText, _nightLightMode);
             _nightLightDesc = RowDescription(nightLightRow);
             Add(nightLightRow, 68);
+            _nightLightApplyMode.AddTab("Always");
+            _nightLightApplyMode.AddTab("Only when on");
+            var applyModeRow = SettingRow("When to apply",
+                "Always: set it while HDR is on. Only when on: leave it off if it was off when HDR started.", _nightLightApplyMode);
+            Add(applyModeRow, 68);
             var strengthRow = SettingRow("Strength while HDR is on", NightLightStrengthDefaultText, _nightLightStrength);
             _nightLightStrengthDesc = RowDescription(strengthRow);
             Add(strengthRow, 68);
@@ -974,6 +981,15 @@ namespace SmartHdrManager
             {
                 _engine.RestoreNightLightNow();
                 _engine.Log("NIGHT", "Night light: restore requested.");
+            };
+            _nightLightApplyMode.SelectedIndexChanged += (_, _) =>
+            {
+                if (_loadingSettings) return;
+                string applyMode = NightLightApplyModeValues[Math.Clamp(_nightLightApplyMode.SelectedIndex, 0, NightLightApplyModeValues.Length - 1)];
+                _engine.Update(c => c.NightLightApplyMode = applyMode);
+                _engine.Log("NIGHT", applyMode == NightLightApplyModes.Always
+                    ? "Night light apply mode: always."
+                    : "Night light apply mode: only when Night Light was already on when HDR started.");
             };
             _nightLightStrength.ValueChanged += (_, _) =>
             {
@@ -2528,6 +2544,8 @@ namespace SmartHdrManager
                 _swKeepDesktopSdr.Checked = _engine.Read(c => c.KeepDesktopSdr);
                 _nightLightMode.SelectedIndex = Math.Max(0,
                     Array.IndexOf(NightLightModeNames, NightLightModes.Normalize(_engine.Read(c => c.NightLightDuringHdr))));
+                _nightLightApplyMode.SelectedIndex = Math.Max(0,
+                    Array.IndexOf(NightLightApplyModeValues, NightLightApplyModes.Normalize(_engine.Read(c => c.NightLightApplyMode))));
                 _nightLightSupported = NightLightController.TryRead(out _, out _);
                 _nightLightSettingsSupported = NightLightController.TryReadSettings(out _, out _);
                 int? preferredStrength = _engine.Read(c => c.NightLightStrengthDuringHdr);
