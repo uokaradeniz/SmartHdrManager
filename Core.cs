@@ -1265,6 +1265,23 @@ namespace SmartHdrManager
             return anyEnabled;
         }
 
+        /// <summary>Keys of the HDR-capable active displays a filter switches, mapped to whether their HDR is on.</summary>
+        public static Dictionary<string, bool> HdrTargetStates(MonitorFilter filter)
+        {
+            var states = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            if (QueryActivePaths(out var paths, out var modes) != ERROR_SUCCESS) return states;
+
+            var matches = BuildMatcher(paths, modes, filter);
+            foreach (var path in paths)
+            {
+                if (!matches(path)) continue;
+                if (!TryGetHdrState(path.targetInfo.adapterId, path.targetInfo.id, out bool supported, out bool enabled) || !supported)
+                    continue;
+                states[MonitorKey(path)] = enabled;
+            }
+            return states;
+        }
+
         /// <summary>
         /// anyEnabled: at least one HDR-capable (primary) display has HDR on.
         /// allEnabled: every HDR-capable (primary) display has HDR on. Used so that in all-monitors mode a second

@@ -427,6 +427,13 @@ namespace SmartHdrManager
         private long _displayEventMs = long.MinValue / 2;   // last display change / wake-up (any thread, Interlocked)
         private string? _monitorSignature;          // connected monitors (device paths) at the last display event
         private readonly object _monitorSignatureLock = new();
+        // Displays this app switched to HDR and has not switched off yet. Kept while a display is temporarily
+        // disconnected (virtual display / TV), so Windows restoring its old HDR state is still treated as ours.
+        private readonly HashSet<string> _ownedHdrMonitors = new(StringComparer.OrdinalIgnoreCase);
+        // Displays this app switched back to SDR, with the time of that switch, to recognise Windows restoring
+        // the old HDR state after a display reconnect.
+        private readonly Dictionary<string, long> _hdrTurnedOffAtMs = new(StringComparer.OrdinalIgnoreCase);
+        private const int ReconnectRestoreMs = 60000;   // restored HDR this soon after an own SDR switch is not a user decision
         private long _forceSdrSeenMs = long.MinValue / 2;   // an SDR app was last in front (HDR comes back 3 s later)
         private const int RestoreAfterMs = 3000;            // no flip-flop while e.g. a splash screen hands over to the app
         private string? _lastCreativeApp;                   // the creative app that was last in front (until it closes)
@@ -1593,39 +1600,67 @@ namespace SmartHdrManager
                 else if (_firstHdrQueryDone && any != _hdrAny && sameTarget && !towardOwn &&
                     (_switchConfirmed || now - _lastAttemptMs > ExternalChangeGraceMs))
                 {
-                    Log("INFO", $"Windows HDR turned {(any ? "ON" : "OFF")} without this app – by a game, Win+Alt+B, Windows " +
-                                $"Settings or a display reconnect (window in front: {front}).");
-                    _hdrOnByApp = false;   // not ours any more: never switched back by this app, left as it is on exit
-                    _restoreHdr = false;   // you decided: nothing to put back later
-                    _hdrOnForGame = null;  // crash hint: closing the game now is not a crash after the HDR switch
-                    _expectAny = any;
-                    _switchConfirmed = true;
-
-                    // A full-screen game turned HDR on itself (its own HDR option): switching it back off a few
-                    // seconds later would fight the game – flicker, black screens. Keep HDR while that game runs, and
-                    // switch back once it has closed (some games leave HDR on). Not for video players (madVR, MPC …)
-                    // or browsers: they handle HDR themselves and are simply left alone.
-                    if (any && _foregroundFullscreen && front != "unknown" && !IsShellProcess(front) &&
-                        !s.AllVideoApps.Contains(front) && !s.ForceSdr.Contains(front) && !s.Ignored.Contains(front))
+                    bool displayEvent = now - Interlocked.Read(ref _displayEventMs) < DisplayEventGraceMs;
+                    bool reconnect = any && !AlwaysHdrRunning && IsOwnHdrRestoredAfterReconnect(target, now);
+                    if (reconnect)
                     {
-                        _externalHoldProcess = front;
-                        _externalEnded = false;
-                        Log("HDR", $"'{front}' switched HDR on itself – keeping HDR on while it runs.");
+                        // Windows restored the old HDR state when a display came back (virtual display, TV, monitor
+                        // reconnect). That is not a user decision: it is still HDR this app switched on, so switch it
+                        // back off when no HDR content is active.
+                        Log("INFO", "Windows restored HDR on a reconnected display – it was switched on by this app, so it is " +
+                                    "switched back off again when no HDR game or video is running.");
+                        _hdrOnByApp = true;
+                        _restoreHdr = false;
+                        _hdrOnForGame = null;
+                        _expectAny = any;
+                        _switchConfirmed = true;
+                        _handOffDemand = null;
                     }
-                    else if (!Paused && OverrideMode == HdrOverride.None && !s.KeepDesktopSdr)
+                    else if (!any && displayEvent)
                     {
-                        // Hands off until the next game / video (or until the current one ends). HDR lost right after a
-                        // display change or wake-up is not your decision: that one is switched on again if needed.
-                        bool displayEvent = now - Interlocked.Read(ref _displayEventMs) < DisplayEventGraceMs;
-                        if (any || !displayEvent)
+                        // HDR lost right after a monitor change / wake-up: a display/session event, not your decision.
+                        // Keep ownership (and the owned display list) so HDR is still switched back after a temporary
+                        // display disconnect. Decide switches HDR on again if a game / video still needs it.
+                        Log("INFO", $"Windows HDR turned OFF with a display change – treated as a display/session event " +
+                                    $"(window in front: {front}).");
+                        _expectAny = null;
+                    }
+                    else
+                    {
+                        Log("INFO", $"Windows HDR turned {(any ? "ON" : "OFF")} without this app – by a game, Win+Alt+B, Windows " +
+                                    $"Settings or a display reconnect (window in front: {front}).");
+                        _hdrOnByApp = false;   // not ours any more: never switched back by this app, left as it is on exit
+                        _restoreHdr = false;   // you decided: nothing to put back later
+                        _hdrOnForGame = null;  // crash hint: closing the game now is not a crash after the HDR switch
+                        _ownedHdrMonitors.Clear();
+                        _hdrTurnedOffAtMs.Clear();
+                        _expectAny = any;
+                        _switchConfirmed = true;
+
+                        // A full-screen game turned HDR on itself (its own HDR option): switching it back off a few
+                        // seconds later would fight the game – flicker, black screens. Keep HDR while that game runs, and
+                        // switch back once it has closed (some games leave HDR on). Not for video players (madVR, MPC …)
+                        // or browsers: they handle HDR themselves and are simply left alone.
+                        if (any && _foregroundFullscreen && front != "unknown" && !IsShellProcess(front) &&
+                            !s.AllVideoApps.Contains(front) && !s.ForceSdr.Contains(front) && !s.Ignored.Contains(front))
                         {
-                            _handOffDemand = _lastDemand;
-                            if (any)
-                                Log("HDR", "HDR was turned on by you or another program – it stays on. This app only switches back " +
-                                           "HDR that it turned on itself.");
-                            else if (_lastDemand != "none")
-                                Log("HDR", $"HDR was turned off by you or another program – not switched on again for {DescribeDemand(_lastDemand)} " +
-                                           "until it ends (or the next game / video starts).");
+                            _externalHoldProcess = front;
+                            _externalEnded = false;
+                            Log("HDR", $"'{front}' switched HDR on itself – keeping HDR on while it runs.");
+                        }
+                        else if (!Paused && OverrideMode == HdrOverride.None && !s.KeepDesktopSdr)
+                        {
+                            // Hands off until the next game / video (or until the current one ends).
+                            if (any || !displayEvent)
+                            {
+                                _handOffDemand = _lastDemand;
+                                if (any)
+                                    Log("HDR", "HDR was turned on by you or another program – it stays on. This app only switches back " +
+                                               "HDR that it turned on itself.");
+                                else if (_lastDemand != "none")
+                                    Log("HDR", $"HDR was turned off by you or another program – not switched on again for {DescribeDemand(_lastDemand)} " +
+                                               "until it ends (or the next game / video starts).");
+                            }
                         }
                     }
                 }
@@ -1656,6 +1691,60 @@ namespace SmartHdrManager
             }
             _queriedMonitors = target;
             _nextHdrQueryMs = now + HdrRequeryIntervalMs;
+        }
+
+        /// <summary>
+        /// True when HDR just came ON because Windows restored the old state of a display that was reconnected or
+        /// re-enabled, not because you turned it on. Covers displays this app switched on and has not switched off yet
+        /// (e.g. the main monitor disabled while a virtual display / TV was used), and displays it switched off shortly
+        /// before a monitor list change. Marks the restored displays as owned again.
+        /// </summary>
+        private bool IsOwnHdrRestoredAfterReconnect(MonitorFilter target, long now)
+        {
+            if (_ownedHdrMonitors.Count == 0 && _hdrTurnedOffAtMs.Count == 0) return false;
+            Dictionary<string, bool> states;
+            try { states = HdrController.HdrTargetStates(target); }
+            catch { return false; }
+
+            long displayEventMs = Interlocked.Read(ref _displayEventMs);
+            bool own = false;
+            foreach (var pair in states)
+            {
+                if (!pair.Value) continue;   // HDR is off on this display
+                if (_ownedHdrMonitors.Contains(pair.Key))
+                {
+                    own = true;
+                    continue;
+                }
+                if (_hdrTurnedOffAtMs.TryGetValue(pair.Key, out long offAt) && displayEventMs >= offAt &&
+                    now - displayEventMs < DisplayEventGraceMs && now - offAt < ReconnectRestoreMs)
+                {
+                    _ownedHdrMonitors.Add(pair.Key);
+                    _hdrTurnedOffAtMs.Remove(pair.Key);
+                    own = true;
+                }
+            }
+            return own;
+        }
+
+        private void RememberOwnedHdr(MonitorFilter monitors)
+        {
+            foreach (string key in HdrController.ResolveTargetKeys(monitors))
+            {
+                _ownedHdrMonitors.Add(key);
+                _hdrTurnedOffAtMs.Remove(key);
+            }
+        }
+
+        private void RememberHdrTurnedOff(MonitorFilter monitors, long now)
+        {
+            foreach (string key in HdrController.ResolveTargetKeys(monitors))
+            {
+                _ownedHdrMonitors.Remove(key);
+                _hdrTurnedOffAtMs[key] = now;
+            }
+            foreach (string key in _hdrTurnedOffAtMs.Where(p => now - p.Value > ReconnectRestoreMs).Select(p => p.Key).ToList())
+                _hdrTurnedOffAtMs.Remove(key);
         }
 
         private static bool IsLockScreenProcess(string process) =>
@@ -3387,6 +3476,7 @@ namespace SmartHdrManager
             bool ok = always ? SetCorrection(monitors, correctionOff: true, reason) : HdrController.SetHdrState(true, monitors);
             if (ok)
             {
+                if (!always) RememberOwnedHdr(monitors);
                 if (!_hdrAny || _hdrOnSinceMs == 0) _hdrOnSinceMs = now;
                 _hdrOnByApp = true;
                 _hdrAny = true;
@@ -3413,6 +3503,7 @@ namespace SmartHdrManager
             bool ok = always ? SetCorrection(monitors, correctionOff: false, reason) : HdrController.SetHdrState(false, monitors);
             if (ok)
             {
+                if (!always) RememberHdrTurnedOff(monitors, now);
                 _hdrOnSinceMs = 0;
                 if (!partial)
                 {

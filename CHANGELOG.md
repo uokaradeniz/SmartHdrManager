@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.7 – 2026-12
+
+### Fixed
+- **HDR after using a TV / virtual display.** If the main monitor was temporarily disabled (for example while playing through a virtual display or TV) and Windows restored its old HDR state when the display came back after the game had closed, the app treated that HDR as turned on by you and left it on. It now remembers the displays it switched to HDR even while they are disconnected, recognises Windows restoring that state on a reconnect, and switches it back to SDR when no HDR game or video is running. A temporary display disconnect also no longer clears HDR ownership.
+
 ## 3.1.6 – 2026-12
 
 ### New
