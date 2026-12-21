@@ -1571,6 +1571,7 @@ namespace SmartHdrManager
         private readonly HashSet<string> _iconsLoading = new(StringComparer.OrdinalIgnoreCase);
 
         public event EventHandler<GameItem>? HdrToggled;
+        public event EventHandler<GameItem>? RemoveRequested;
 
         /// <summary>Raised after a scroll animation with its measured frame rate (for the Log tab).</summary>
         public event EventHandler<string>? AnimationStats;
@@ -1875,7 +1876,7 @@ namespace SmartHdrManager
         }
 
         protected override bool IsInputKey(Keys keyData) =>
-            keyData is Keys.Up or Keys.Down or Keys.PageUp or Keys.PageDown or Keys.Home or Keys.End or Keys.Space
+            keyData is Keys.Up or Keys.Down or Keys.PageUp or Keys.PageDown or Keys.Home or Keys.End or Keys.Space or Keys.Delete
             || base.IsInputKey(keyData);
 
         protected override void OnKeyDown(KeyEventArgs e)
@@ -1902,6 +1903,11 @@ namespace SmartHdrManager
             else if (e.KeyCode == Keys.Space && _selected >= 0)
             {
                 Toggle(_selected);
+                e.Handled = e.SuppressKeyPress = true;
+            }
+            else if (e.KeyCode == Keys.Delete && _selected >= 0)
+            {
+                RemoveRequested?.Invoke(this, _items[_selected]);
                 e.Handled = e.SuppressKeyPress = true;
             }
             base.OnKeyDown(e);

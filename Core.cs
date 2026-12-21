@@ -34,6 +34,9 @@ namespace SmartHdrManager
         // "Never HDR" (Games tab). Empty by default since 2.6.1 (2.6.0 and older shipped cs2 and valorant here).
         public List<string> IgnoredGames { get; set; } = new();
 
+        // Games removed from the Games tab: hidden from the list and from library / drive scans until added again.
+        public List<string> RemovedGames { get; set; } = new();
+
         // Active HDR list: Only games in this list will automatically trigger HDR (empty: the user picks the games)
         public List<string> HdrGamesAndApps { get; set; } = new();
 
@@ -483,6 +486,7 @@ namespace SmartHdrManager
 
             var discoveredSet = new HashSet<string>(config.DiscoveredGames, StringComparer.OrdinalIgnoreCase);
             var ignoredSet = new HashSet<string>(config.IgnoredGames, StringComparer.OrdinalIgnoreCase);
+            var removedSet = new HashSet<string>(config.RemovedGames ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
             int newlyDiscoveredCount = 0;
 
             foreach (var root in searchRoots)
@@ -500,6 +504,7 @@ namespace SmartHdrManager
                         {
                             string exeName = Path.GetFileNameWithoutExtension(exePath).ToLowerInvariant();
                             if (!IsValidGameExecutable(exePath, exeName)) continue;
+                            if (removedSet.Contains(exeName)) continue;   // removed from the Games tab
 
                             // Remember where each program lives (for its icon in the Games tab)
                             if (foundPaths != null && !foundPaths.ContainsKey(exeName))

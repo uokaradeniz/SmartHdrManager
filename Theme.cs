@@ -56,6 +56,7 @@ namespace SmartHdrManager
         public const string GlyphDocument = "";
         public const string GlyphFolder = "";
         public const string GlyphSettings = "\uE713";
+        public const string GlyphDelete = "\uE74D";
 
         private static HashSet<string> LoadFamilies()
         {

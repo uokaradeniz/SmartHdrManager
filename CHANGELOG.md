@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.8 – 2026-12
+
+### New
+- **Remove games from the Games tab.** Select a game and click **Remove** (or press **Delete**) to take it off the list. Removed games are hidden from library and drive scans until you add them again with **Add program**, **Add running** or the HDR shortcut (Win+Alt+H). Removing a game that was on **Never HDR** also takes it off that list.
+
 ## 3.1.7 – 2026-12
 
 ### Fixed

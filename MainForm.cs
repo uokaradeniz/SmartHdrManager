@@ -295,7 +295,7 @@ namespace SmartHdrManager
             page.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));    // hint + count
             page.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));    // search
             page.RowStyles.Add(new RowStyle(SizeType.Percent, 100));    // list
-            page.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));    // buttons
+            page.RowStyles.Add(new RowStyle(SizeType.Absolute, 92));    // buttons (wrap to two rows on narrow windows)
 
             // RenoDX option
             const string renoDxTip = "Use HDR for every game with the RenoDX add-on in its folder.\n" +
@@ -387,25 +387,28 @@ namespace SmartHdrManager
             page.Controls.Add(listCard, 0, 3);
 
             // Actions
-            var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0, 12, 0, 0), Padding = new Padding(0) };
+            var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = true, Margin = new Padding(0, 10, 0, 0), Padding = new Padding(0) };
             var addExe = new ModernButton { Glyph = Theme.GlyphAdd, Text = "Add program", AutoSize = true };
             var addRunning = new ModernButton { Glyph = Theme.GlyphAdd, Text = "Add running", AutoSize = true };
             var exclude = new ModernButton { Glyph = Theme.GlyphCancel, Text = "Never HDR", AutoSize = true };
+            var remove = new ModernButton { Glyph = Theme.GlyphDelete, Text = "Remove", AutoSize = true };
             var options = new ModernButton { Glyph = Theme.GlyphSettings, Text = "Options", AutoSize = true };
             _toolTip.SetToolTip(options, "Per-game options for the selected game: delay before HDR, keep HDR after it closes");
             options.Click += (_, _) => OnGameOptions();
             _toolTip.SetToolTip(addExe, "Pick a game's .exe file");
             _toolTip.SetToolTip(addRunning, "Pick from programs that are running right now");
             _toolTip.SetToolTip(exclude, "Never use HDR for the selected game. Undo: Settings › Never HDR games, or search for the game here");
+            _toolTip.SetToolTip(remove, "Remove the selected game from the list (Delete key also works). Add it again with Add program, Add running or the HDR shortcut");
             addExe.Click += (_, _) => OnAddExe();
             addRunning.Click += (_, _) => OnAddRunning();
             exclude.Click += (_, _) => OnExclude();
+            remove.Click += (_, _) => OnRemoveGame();
             _scanButton.Click += OnScan;
 
             _toolTip.SetToolTip(_scanButton, "Re-read the libraries of your game launchers (Steam, Epic, GOG, Xbox and more) and scan your game folders");
-            foreach (var b in new Control[] { _scanButton, addExe, addRunning, options, exclude })
+            foreach (var b in new Control[] { _scanButton, addExe, addRunning, options, exclude, remove })
             {
-                b.Margin = new Padding(0, 0, 8, 0);
+                b.Margin = new Padding(0, 0, 8, 6);
                 buttons.Controls.Add(b);
             }
             page.Controls.Add(buttons, 0, 4);
@@ -839,6 +842,7 @@ namespace SmartHdrManager
                 }
                 UpdateGamesCount();
             };
+            _games.RemoveRequested += (_, item) => BeginInvoke(new Action(() => { if (!IsDisposed) OnRemoveGame(item); }));
             _engine.LibraryChanged += OnLibraryChanged;
             // _games.AnimationStats reports the scroll frame rate (diagnostics) – not logged in releases: it filled the log
             _swShowOthers.CheckedChanged += (_, _) =>
@@ -1410,6 +1414,29 @@ namespace SmartHdrManager
                 return;
             }
             _engine.IgnoreProcesses(item.Processes, item.Name);
+            RebuildGames();
+            UpdateNeverHdrDescription();
+        }
+
+        private void OnRemoveGame()
+        {
+            if (_games.SelectedItem is not GameItem item)
+            {
+                MessageBox.Show(this, "Select a game in the list first.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            OnRemoveGame(item);
+        }
+
+        private void OnRemoveGame(GameItem item)
+        {
+            var answer = MessageBox.Show(this,
+                $"Remove '{item.Name}' from the Games list?\n\n" +
+                "It will no longer be listed or switch HDR. You can add it again with \"Add program\", \"Add running\" or the HDR shortcut (Win+Alt+H)." +
+                (item.Excluded ? "\n\nIt is also removed from \"Never HDR games\"." : string.Empty),
+                Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (answer != DialogResult.Yes) return;
+            _engine.RemoveGame(item.Processes, item.Name);
             RebuildGames();
             UpdateNeverHdrDescription();
         }

@@ -150,6 +150,7 @@ namespace SmartHdrManager
                 // "?? empty" guards: a list set to null in config.json must not crash every tick
                 HdrGames = new HashSet<string>(c.HdrGamesAndApps ?? new List<string>(), Cmp);
                 Ignored = new HashSet<string>(c.IgnoredGames ?? new List<string>(), Cmp);
+                Ignored.UnionWith(c.RemovedGames ?? new List<string>());   // removed games are not watched either
 
                 // "RenoDX Games": applied here and shown in GetGameRows; nothing is copied into the user's own HDR list
                 if (c.AutoHdrForRenoDx)
@@ -556,6 +557,7 @@ namespace SmartHdrManager
                     ConfigVersion = c.ConfigVersion,
                     HdrGamesAndApps = c.HdrGamesAndApps,
                     IgnoredGames = c.IgnoredGames,
+                    RemovedGames = c.RemovedGames,
                     DiscoveredGames = c.DiscoveredGames,
                     LibraryGames = c.LibraryGames,
                     PerGameOptions = c.PerGameOptions,
@@ -912,6 +914,7 @@ namespace SmartHdrManager
             {
                 bool hadHdr = Config.HdrGamesAndApps.RemoveAll(n => n.Equals(process, StringComparison.OrdinalIgnoreCase)) > 0;
                 Config.DiscoveredGames.RemoveAll(n => n.Equals(process, StringComparison.OrdinalIgnoreCase));
+                Config.RemovedGames.RemoveAll(n => n.Equals(process, StringComparison.OrdinalIgnoreCase));
                 Config.ProgramPaths.Remove(process);
                 if (hadHdr) Log("LIST", $"- '{(names.TryGetValue(process, out var name) ? name : process)}' was deleted and is no longer listed ({path} is gone).");
                 else others++;
@@ -981,12 +984,13 @@ namespace SmartHdrManager
         {
             var hdr = new HashSet<string>(Config.HdrGamesAndApps, Cmp);
             var ignored = new HashSet<string>(Config.IgnoredGames, Cmp);
+            var removed = new HashSet<string>(Config.RemovedGames ?? new List<string>(), Cmp);
             var manualOff = new HashSet<string>(Config.RenoDxManualOff, Cmp);
             var games = new List<(LibraryGame, List<string>, bool)>();
             foreach (var game in Config.LibraryGames)
             {
                 if (!game.RenoDx) continue;
-                var procs = game.Processes.Where(p => !ignored.Contains(p)).ToList();
+                var procs = game.Processes.Where(p => !ignored.Contains(p) && !removed.Contains(p)).ToList();
                 if (procs.Count > 0) games.Add((game, procs, procs.Any(hdr.Contains) || RenoDxCovers(game, manualOff)));
             }
             return games;
@@ -1026,7 +1030,8 @@ namespace SmartHdrManager
                     foreach (var g in Config.LibraryGames)
                         if (found.TryGetValue(g.Id, out bool renoDx)) g.RenoDx = renoDx;
                 }
-                renoDxGames = Config.LibraryGames.Count(g => g.RenoDx);
+                var removed = new HashSet<string>(Config.RemovedGames ?? new List<string>(), Cmp);
+                renoDxGames = Config.LibraryGames.Count(g => g.RenoDx && g.Processes.Any(p => !removed.Contains(p)));
                 InvalidateSnapshot();
                 Save();
             }
@@ -1086,7 +1091,11 @@ namespace SmartHdrManager
         /// <summary>Number of library games with the RenoDX add-on, as of the last refresh.</summary>
         public int RenoDxGameCount()
         {
-            lock (Sync) return (Config.LibraryGames ?? new List<LibraryGame>()).Count(g => g.RenoDx);
+            lock (Sync)
+            {
+                var removed = new HashSet<string>(Config.RemovedGames ?? new List<string>(), Cmp);
+                return (Config.LibraryGames ?? new List<LibraryGame>()).Count(g => g.RenoDx && g.Processes.Any(p => !removed.Contains(p)));
+            }
         }
 
         /// <summary>Adds the game processes learned from launchers (LauncherGames) to their library games. Caller holds Sync.</summary>
@@ -1116,6 +1125,7 @@ namespace SmartHdrManager
             var oldById = oldGames.GroupBy(g => g.Id, Cmp).ToDictionary(g => g.Key, g => g.First(), Cmp);
             var hdr = new HashSet<string>(Config.HdrGamesAndApps, Cmp);
             var ignored = new HashSet<string>(Config.IgnoredGames, Cmp);
+            var removedGames = new HashSet<string>(Config.RemovedGames ?? new List<string>(), Cmp);
             var stillUsed = new HashSet<string>(newGames.SelectMany(g => g.Processes), Cmp);
             bool changed = false;
 
@@ -1150,6 +1160,13 @@ namespace SmartHdrManager
                 {
                     foreach (string p in added)
                         if (ignored.Add(p)) { Config.IgnoredGames.Add(p); changed = true; }
+                }
+
+                // A game removed from the Games tab stays removed when the scan detects another exe for it
+                if (old.Processes.Any(removedGames.Contains))
+                {
+                    foreach (string p in added)
+                        if (removedGames.Add(p)) { Config.RemovedGames?.Add(p); changed = true; }
                 }
 
                 // Game options (start delay, keep HDR after exit) follow the game as well
@@ -3751,6 +3768,7 @@ namespace SmartHdrManager
             {
                 var hdr = new HashSet<string>(Config.HdrGamesAndApps ?? new List<string>(), Cmp);
                 var ignored = new HashSet<string>(Config.IgnoredGames ?? new List<string>(), Cmp);
+                var removed = new HashSet<string>(Config.RemovedGames ?? new List<string>(), Cmp);
                 var manualOff = new HashSet<string>(Config.RenoDxManualOff ?? new List<string>(), Cmp);
                 var options = Config.PerGameOptions ?? new Dictionary<string, GameOptions>();
                 var paths = Config.ProgramPaths ?? new Dictionary<string, string>();
@@ -3763,7 +3781,7 @@ namespace SmartHdrManager
                 foreach (var game in Config.LibraryGames ?? new List<LibraryGame>())
                 {
                     covered.UnionWith(game.Processes);
-                    var procs = game.Processes.Where(p => !ignored.Contains(p)).ToList();
+                    var procs = game.Processes.Where(p => !ignored.Contains(p) && !removed.Contains(p)).ToList();
                     if (procs.Count == 0) continue;
 
                     string renoDx = !game.RenoDx ? string.Empty
@@ -3785,7 +3803,7 @@ namespace SmartHdrManager
                 var others = (Config.HdrGamesAndApps ?? new List<string>())
                     .Concat(includeOthers ? Config.DiscoveredGames ?? new List<string>() : new List<string>())
                     .Distinct(Cmp)
-                    .Where(p => !covered.Contains(p) && !ignored.Contains(p));
+                    .Where(p => !covered.Contains(p) && !ignored.Contains(p) && !removed.Contains(p));
 
                 foreach (var proc in others)
                 {
@@ -3817,13 +3835,14 @@ namespace SmartHdrManager
             lock (Sync)
             {
                 var ignored = new HashSet<string>(Config.IgnoredGames ?? new List<string>(), Cmp);
+                var removed = new HashSet<string>(Config.RemovedGames ?? new List<string>(), Cmp);
                 var paths = Config.ProgramPaths ?? new Dictionary<string, string>();
                 var rows = new List<GameRow>();
                 var covered = new HashSet<string>(Cmp);
 
                 foreach (var game in Config.LibraryGames ?? new List<LibraryGame>())
                 {
-                    var procs = game.Processes.Where(ignored.Contains).ToList();
+                    var procs = game.Processes.Where(p => ignored.Contains(p) && !removed.Contains(p)).ToList();
                     if (procs.Count == 0) continue;
                     covered.UnionWith(procs);
                     rows.Add(new GameRow
@@ -3839,7 +3858,7 @@ namespace SmartHdrManager
                     });
                 }
 
-                foreach (var proc in ignored.Where(p => !covered.Contains(p)))
+                foreach (var proc in ignored.Where(p => !covered.Contains(p) && !removed.Contains(p)))
                 {
                     rows.Add(new GameRow
                     {
@@ -3863,7 +3882,10 @@ namespace SmartHdrManager
             lock (Sync)
             {
                 foreach (var name in list)
+                {
                     Config.IgnoredGames.RemoveAll(g => g.Equals(name, StringComparison.OrdinalIgnoreCase));
+                    Config.RemovedGames.RemoveAll(g => g.Equals(name, StringComparison.OrdinalIgnoreCase));
+                }
                 // HDR stays off until the game is turned on, also under "RenoDX Games"
                 RememberRenoDxChoice(list, on: false);
                 SwitchOffRenoDxAfterChange(list);
@@ -3884,8 +3906,9 @@ namespace SmartHdrManager
                     {
                         if (!Config.HdrGamesAndApps.Contains(name, Cmp))
                             Config.HdrGamesAndApps.Add(name);
-                        // Turning HDR on also undoes "Never HDR" – otherwise the exclusion would silently win
+                        // Turning HDR on also undoes "Never HDR" / "removed from the list"
                         Config.IgnoredGames.RemoveAll(g => g.Equals(name, StringComparison.OrdinalIgnoreCase));
+                        Config.RemovedGames.RemoveAll(g => g.Equals(name, StringComparison.OrdinalIgnoreCase));
                     }
                     else
                     {
@@ -3909,6 +3932,7 @@ namespace SmartHdrManager
                 foreach (var name in list)
                 {
                     Config.HdrGamesAndApps.RemoveAll(g => g.Equals(name, StringComparison.OrdinalIgnoreCase));
+                    Config.RemovedGames.RemoveAll(g => g.Equals(name, StringComparison.OrdinalIgnoreCase));
                     if (!Config.IgnoredGames.Contains(name, Cmp))
                         Config.IgnoredGames.Add(name);
                 }
@@ -3917,6 +3941,35 @@ namespace SmartHdrManager
                 Save();
             }
             Log("LIST", $"- '{displayName}' will never use HDR (undo: Settings › Never HDR games, or search for it in Games)");
+        }
+
+        /// <summary>
+        /// Removes a game from the Games tab: hidden from the list and from library / drive scans, and no longer
+        /// switches HDR. Can be added back with "Add program", "Add running" or the HDR shortcut (Win+Alt+H).
+        /// </summary>
+        public void RemoveGame(IEnumerable<string> processes, string displayName)
+        {
+            var list = processes.ToList();
+            if (list.Count == 0) return;
+            lock (Sync)
+            {
+                foreach (string name in list)
+                {
+                    Config.HdrGamesAndApps.RemoveAll(g => g.Equals(name, StringComparison.OrdinalIgnoreCase));
+                    Config.IgnoredGames.RemoveAll(g => g.Equals(name, StringComparison.OrdinalIgnoreCase));
+                    if (!Config.RemovedGames.Contains(name, Cmp))
+                        Config.RemovedGames.Add(name);
+                    Config.DiscoveredGames.RemoveAll(g => g.Equals(name, StringComparison.OrdinalIgnoreCase));
+                    Config.ProgramPaths.Remove(name);
+                    Config.PerGameOptions.Remove(name);
+                    Config.QuickExitCounts.Remove(name);
+                }
+                Config.RemovedGames.Sort(Cmp);
+                SwitchOffRenoDxAfterChange(list);
+                InvalidateSnapshot();
+                Save();
+            }
+            Log("LIST", $"- '{displayName}' removed from the Games list (add it again with Add program / Add running or the HDR shortcut)");
         }
 
         public GameOptions GetGameOptions(IEnumerable<string> processes)
@@ -4077,6 +4130,7 @@ namespace SmartHdrManager
             lock (Sync)
             {
                 Config.IgnoredGames.RemoveAll(g => g.Equals(procName, StringComparison.OrdinalIgnoreCase));
+                Config.RemovedGames.RemoveAll(g => g.Equals(procName, StringComparison.OrdinalIgnoreCase));
 
                 if (!Config.DiscoveredGames.Contains(procName, Cmp))
                 {
@@ -4126,6 +4180,7 @@ namespace SmartHdrManager
             lock (Sync)
             {
                 Config.HdrGamesAndApps.RemoveAll(g => g.Equals(procName, StringComparison.OrdinalIgnoreCase));
+                Config.RemovedGames.RemoveAll(g => g.Equals(procName, StringComparison.OrdinalIgnoreCase));
                 if (!Config.IgnoredGames.Contains(procName, Cmp))
                     Config.IgnoredGames.Add(procName);
                 SwitchOffRenoDxAfterChange(new[] { procName });
@@ -4188,6 +4243,7 @@ namespace SmartHdrManager
                     {
                         CustomGameFolders = new List<string>(Config.CustomGameFolders),
                         IgnoredGames = new List<string>(Config.IgnoredGames),
+                        RemovedGames = new List<string>(Config.RemovedGames),
                         DiscoveredGames = new List<string>(Config.DiscoveredGames)
                     };
                 }
@@ -4359,6 +4415,7 @@ namespace SmartHdrManager
         {
             c.CustomGameFolders ??= new List<string>();
             c.IgnoredGames ??= new List<string>();
+            c.RemovedGames ??= new List<string>();
             c.HdrGamesAndApps ??= new List<string>();
             c.DiscoveredGames ??= new List<string>();
             c.LocalVideoPlayers ??= new List<string>();
